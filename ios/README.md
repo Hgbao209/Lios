@@ -89,6 +89,13 @@ simulator, or run from Xcode. The build is unsigned: a device build needs
 Both select the newest installed iPhone simulator, so the JSPI test runs against
 the newest WebKit rather than a hardcoded device name.
 
+On the `macos-26` image the newest runtime is iOS 26.5, and unkernel needs
+JSPI, which lands in Safari 27 (iOS/iPadOS 27). The WebKit boot test then
+asserts that the page loads and reports no JSPI, and skips the actual boot
+with that reason; it passes (one skipped) and the app shows the same message.
+It runs the full boot on `macos-27` (select it with the `runner` input) or on
+a Mac with Xcode 27.
+
 ## Limits (all intentional, all documented)
 
 - **JSPI only.** Without `WebAssembly.Suspending` the page reports why and the
