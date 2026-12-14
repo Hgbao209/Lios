@@ -80,12 +80,14 @@ final class RuntimeViewController: UIViewController {
 		self.bridge = bridge
 
 		let configuration = WKWebViewConfiguration()
-		configuration.userContentController.add(bridge, name: "nk")
+		configuration.userContentController.add(WeakScriptMessageHandler(bridge), name: "nk")
 		configuration.websiteDataStore = .default()
 		configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
 		configuration.suppressesIncrementalRendering = false
 		configuration.allowsInlineMediaPlayback = true
 
+		// Edge-to-edge: the terminal IS the background, so it fills the whole
+		// view; the HTML (index.html) applies env(safe-area-inset-*) padding.
 		let webView = WKWebView(frame: view.bounds, configuration: configuration)
 		webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 		webView.isOpaque = false

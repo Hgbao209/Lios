@@ -13,6 +13,15 @@
 import Foundation
 import WebKit
 
+/// Keeps WKUserContentController from retaining the real handler.
+final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+	weak var delegate: WKScriptMessageHandler?
+	init(_ delegate: WKScriptMessageHandler) { self.delegate = delegate }
+	func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+		delegate?.userContentController(userContentController, didReceive: message)
+	}
+}
+
 final class Bridge: NSObject, WKScriptMessageHandler {
 	weak var webView: WKWebView?
 	let settings: SettingsStore

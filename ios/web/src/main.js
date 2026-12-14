@@ -66,6 +66,12 @@ function fail(e) {
 
 async function boot() {
 	const settings = await bridge.call({ t: "settings" });
+	// The asset server keys every path on a per-launch token; the distro path
+	// the settings store hands us ("/distros/x.erofs") has none, so prefix it.
+	if (typeof settings.distro === "string" && settings.distro.startsWith("/")) {
+		const m = location.pathname.match(/^\/s\/([^/]+)\//);
+		if (m) settings.distro = `/s/${m[1]}${settings.distro}`;
+	}
 	progress("checking this engine");
 	const support = await checkSupport();
 	state.support = support;
@@ -85,8 +91,8 @@ async function boot() {
 		disk = await openNativeDisk(bridge, bundledBoot(kernel));
 	} catch (e) {
 		// A broken data disk must not keep the base system from booting.
-		write(`\r\n\x1b[33mlios: data disk: ${errorText(e)}\x1b[0m\r\n`);
-		bridge.log(`data disk: ${errorText(e)}`);
+		write(`\r\n\x1b[33mlios: data disk: ${e?.message ?? e}\x1b[0m\r\n`);
+		bridge.log(`data disk: ${e?.name ?? "Error"}: ${e?.message ?? e}`);
 	}
 
 	progress("booting");

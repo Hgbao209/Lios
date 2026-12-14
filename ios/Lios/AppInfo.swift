@@ -67,6 +67,10 @@ enum DistroDownloader {
 			try FileManager.default.removeItem(at: final)
 		}
 		try FileManager.default.moveItem(at: partial, to: final)
+		var u = final
+		var v = URLResourceValues()
+		v.isExcludedFromBackup = true
+		try? u.setResourceValues(v)
 		progress(1)
 	}
 }

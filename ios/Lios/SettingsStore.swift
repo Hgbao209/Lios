@@ -29,6 +29,12 @@ final class SettingsStore {
 		self.documents = documents
 		try? FileManager.default.createDirectory(at: disksURL, withIntermediateDirectories: true)
 		try? FileManager.default.createDirectory(at: distrosURL, withIntermediateDirectories: true)
+		for url in [disksURL, distrosURL] {
+			var u = url
+			var v = URLResourceValues()
+			v.isExcludedFromBackup = true
+			try? u.setResourceValues(v)
+		}
 	}
 
 	var disksURL: URL { documents.appendingPathComponent("disks", isDirectory: true) }
