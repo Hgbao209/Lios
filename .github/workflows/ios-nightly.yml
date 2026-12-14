@@ -41,6 +41,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
+          # The repo's own lockfile is pnpm's and only the page uses npm;
+          # pnpm is not installed on this runner.
+          package-manager-cache: false
 
       - name: Build the runtime page
         run: |
