@@ -88,12 +88,13 @@ final class RuntimeTests: XCTestCase {
 		let start = Date()
 		var last = [String: Any]()
 		var lastCallError = ""
+		var firstRaw = false
 		while Date().timeIntervalSince(start) < 600 {
-			do {
-				let json = try await webView.callAsyncJavaScript(
-					"""
-					if (!window.__lios) { return JSON.stringify({ booted: false, error: null, stage: document.getElementById('boot')?.textContent ?? 'page', console: '' }) }
-					const s = window.__lios.state
+			let js = """
+			(function () {
+				try {
+					if (!window.__lios) { return JSON.stringify({ booted: false, error: null, stage: document.getElementById('boot')?.textContent ?? 'page', console: '' }); }
+					const s = window.__lios.state;
 					return JSON.stringify({
 						booted: !!s.booted,
 						error: s.error,
@@ -101,31 +102,35 @@ final class RuntimeTests: XCTestCase {
 						jspi: s.support ? s.support.jspi : null,
 						stage: document.getElementById('boot')?.textContent ?? '',
 						console: (s.console || '').slice(-4000),
-					})
-					""",
-					arguments: [:],
-					in: nil,
-					in: .page
-				) as? String
-				if let json, let data = json.data(using: .utf8), let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-					last = state
-					if let error = state["error"] as? String {
-						XCTFail("the runtime failed: \(error)\n\(state["console"] as? String ?? "")")
-						return state
-					}
-					if state["booted"] as? Bool == true { return state }
-					if let support = state["support"] as? [String: Any], support["ok"] as? Bool == false {
-						return state
-					}
-					if state["support"] == nil, Date().timeIntervalSince(start) > 180 {
-						XCTFail("the page never reported support: \(lastCallError)\n\(last["console"] as? String ?? "")")
-						return last
-					}
-				} else {
-					lastCallError = "call returned nil/non-JSON"
+					});
+				} catch (e) { return JSON.stringify({ booted: false, error: String(e), stage: 'js-throw', console: '' }); }
+			})()
+			"""
+			let (json, err) = await withCheckedContinuation { (cont: CheckedContinuation<(String?, String?), Never>) in
+				webView.evaluateJavaScript(js) { result, error in
+					if let s = result as? String { cont.resume(returning: (s, nil)) }
+					else if let e = error { cont.resume(returning: (nil, String(describing: e))) }
+					else { cont.resume(returning: (nil, "nil result of type \(type(of: result))")) }
 				}
-			} catch {
-				lastCallError = "\(error)"
+			}
+			if let json, let data = json.data(using: .utf8), let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+				last = state
+				if !firstRaw { NSLog("lios: first poll state = %@", json); firstRaw = true }
+				if let error = state["error"] as? String, !error.isEmpty {
+					XCTFail("the runtime failed: \(error)\n\(state["console"] as? String ?? "")")
+					return state
+				}
+				if state["booted"] as? Bool == true { return state }
+				if let support = state["support"] as? [String: Any], support["ok"] as? Bool == false {
+					return state
+				}
+				if state["support"] == nil, Date().timeIntervalSince(start) > 180 {
+					XCTFail("the page never reported support: \(lastCallError)\n\(last["console"] as? String ?? "")")
+					return last
+				}
+			} else {
+				lastCallError = err ?? "non-JSON"
+				if !firstRaw { NSLog("lios: first poll failed: %@", lastCallError); firstRaw = true }
 			}
 			try await Task.sleep(nanoseconds: 500_000_000)
 		}
