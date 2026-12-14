@@ -27,7 +27,7 @@ const keep = (s) => {
 };
 
 const term = new WTerm(document.createElement("div"), {
-	wasmUrl: "vendor/wterm/wterm.wasm",
+	wasmUrl: "../vendor/wterm/wterm.wasm",
 	renderer: "dom",
 	autoResize: true,
 	onData: (data) => state.vm?.write(data),
@@ -77,7 +77,7 @@ async function boot() {
 
 	progress("loading the kernel");
 	await term.init();
-	const kernel = await loadKernelModule("sdk/unkernel.wasm", { onProgress: (p) => progress(p) });
+	const kernel = await loadKernelModule("../sdk/unkernel.wasm", { onProgress: (p) => progress(p) });
 	bootEl.classList.add("gone");
 
 	let disk = null;
