@@ -16,7 +16,6 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    CURRENT_PROJECT_VERSION: "2"
     SWIFT_STRICT_CONCURRENCY: minimal
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     CLANG_ENABLE_MODULES: YES
@@ -36,31 +35,21 @@ targets:
       - path: Lios
         excludes:
           - "WebApp"
-          - "Info.plist"
       # A folder reference, not a group: WebApp/ is the page's URL space
       # (app/, sdk/, vendor/) and must keep its shape inside the bundle.
       - path: Lios/WebApp
         type: folder
+    info:
+      path: Lios/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.libre.lios
         PRODUCT_NAME: Lios
         TARGETED_DEVICE_FAMILY: "1,2"
-        GENERATE_INFOPLIST_FILE: YES
+        GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon"
         ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: NO
         SWIFT_EMIT_LOC_STRINGS: NO
-        INFOPLIST_KEY_CFBundleDisplayName: "Lios"
-        INFOPLIST_KEY_LSRequiresIPhoneOS: YES
-        INFOPLIST_KEY_UIApplicationSupportsMultipleScenes: NO
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UIRequiresFullScreen: YES
-        INFOPLIST_KEY_UIRequiredDeviceCapabilities: "arm64"
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        INFOPLIST_KEY_UISupportedInterfaceOrientations~ipad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Lios runs a Linux kernel on this device."
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
 
   LiosTests:
     type: bundle.unit-test
