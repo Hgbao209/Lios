@@ -71,7 +71,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 				"memMiB": settings.memoryMiB,
 				"jit": settings.jit,
 				"net": settings.network,
-				"distro": settings.distro as Any,
+				"distro": settings.distro ?? NSNull(),
 			])
 
 		case "log":

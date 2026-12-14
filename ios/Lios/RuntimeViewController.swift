@@ -74,7 +74,9 @@ final class RuntimeViewController: UIViewController {
 		self.server = server
 
 		let bridge = Bridge(settings: settings)
-		bridge.onEvent = { [weak self] name, data in self?.handle(event: name, data: data) }
+		bridge.onEvent = { [weak self] name, data in
+			DispatchQueue.main.async { self?.handle(event: name, data: data) }
+		}
 		self.bridge = bridge
 
 		let configuration = WKWebViewConfiguration()

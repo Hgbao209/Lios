@@ -85,7 +85,7 @@ final class DiskHost {
 
 	func read(id: Int, offset: Int64, length: Int) throws -> Data {
 		guard let fd = lookup(id) else { throw Failure(call: "read", code: EBADF) }
-		guard length >= 0, length <= Self.maxRequest else { throw Failure(call: "read", code: EINVAL) }
+		guard length > 0, length <= Self.maxRequest else { throw Failure(call: "read", code: EINVAL) }
 		var data = Data(count: length)
 		let got: Int = try data.withUnsafeMutableBytes { raw in
 			var read = 0

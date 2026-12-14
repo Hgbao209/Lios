@@ -35,7 +35,8 @@ final class NetHost {
 
 	func connect(id: Int, host: String, port: UInt16) {
 		guard let nwPort = NWEndpoint.Port(rawValue: port) else {
-			return emit?(["t": "net.close", "id": id, "code": "ECONNREFUSED", "error": "bad port \(port)"])
+			emit?(["t": "net.close", "id": id, "code": "ECONNREFUSED", "error": "bad port \(port)"])
+			return
 		}
 		let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: Self.tcpParameters)
 		conns[id] = conn
@@ -111,7 +112,8 @@ final class NetHost {
 
 	func udpOpen(id: Int, host: String, port: UInt16) {
 		guard let nwPort = NWEndpoint.Port(rawValue: port) else {
-			return emit?(["t": "udp.close", "id": id, "error": "bad port \(port)"])
+			emit?(["t": "udp.close", "id": id, "error": "bad port \(port)"])
+			return
 		}
 		let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .udp)
 		udps[id] = conn
@@ -184,7 +186,8 @@ final class NetHost {
 			defer { if res != nil { freeaddrinfo(res) } }
 			guard rc == 0, let first = res else {
 				let why = String(cString: gai_strerror(rc))
-				return self.emit?(["t": "lookup", "id": id, "code": "ENOTFOUND", "error": why])
+				self.emit?(["t": "lookup", "id": id, "code": "ENOTFOUND", "error": why])
+				return
 			}
 			var addresses: [String] = []
 			var cursor: UnsafeMutablePointer<addrinfo>? = first
@@ -199,7 +202,8 @@ final class NetHost {
 				cursor = info.pointee.ai_next
 			}
 			guard !addresses.isEmpty else {
-				return self.emit?(["t": "lookup", "id": id, "code": "ENOTFOUND", "error": "no IPv4 address for \(name)"])
+				self.emit?(["t": "lookup", "id": id, "code": "ENOTFOUND", "error": "no IPv4 address for \(name)"])
+				return
 			}
 			self.emit?(["t": "lookup", "id": id, "addrs": addresses])
 		}

@@ -15,15 +15,17 @@ import UIKit
 import WebKit
 import XCTest
 
-@MainActor
 final class RuntimeTests: XCTestCase {
-	private var window: UIWindow?
+	// Touched only from the main actor; tearDown() is not isolated.
+	private nonisolated(unsafe) var window: UIWindow?
 
 	override func tearDown() async throws {
-		window?.isHidden = true
-		window = nil
+		let window = self.window
+		self.window = nil
+		await MainActor.run { window?.isHidden = true }
 	}
 
+	@MainActor
 	func testWebKitBootsTheKernelAndRunsAProgram() async throws {
 		try XCTSkipIf(ProcessInfo.processInfo.environment["LIOS_SKIP_RUNTIME"] == "1", "LIOS_SKIP_RUNTIME=1")
 
@@ -76,6 +78,7 @@ final class RuntimeTests: XCTestCase {
 	}
 
 	/// Poll the page until it says it booted, and report why when it does not.
+	@MainActor
 	private func waitForBoot(_ webView: WKWebView) async throws -> [String: Any] {
 		let deadline = Date().addingTimeInterval(600)
 		var last = [String: Any]()
@@ -115,6 +118,7 @@ final class RuntimeTests: XCTestCase {
 		return last
 	}
 
+	@MainActor
 	private func run(_ webView: WKWebView, _ body: String) async throws -> String {
 		guard let text = try await webView.callAsyncJavaScript(body, arguments: [:], in: nil, in: .page) as? String else {
 			throw XCTSkip("the page returned no text")
