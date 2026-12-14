@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: MIT
+// Lios: the runtime the app's WKWebView runs. It boots unkernel's kernel
+// (the published SDK's unkernel.wasm, served from the app bundle) with the
+// native network and data disk, and gives it a terminal. Nothing else of the
+// page is the app's UI: the shell around this view is UIKit.
+//
+// The native side reads `window.__lios` to drive the app (keys, power, the
+// status line) and XCTest reads it to verify a boot.
+
+import { WTerm } from "@wterm/dom";
+import { bundledBoot, checkSupport, createKernel, loadKernelModule } from "../sdk/web.mjs";
+import { errorText, NativeBridge } from "./bridge.js";
+import { openNativeDisk } from "./native-disk.js";
+import { nativeBackend } from "./native-net.js";
+
+const bootEl = document.getElementById("boot");
+const bridge = new NativeBridge();
+
+/** Everything after boot, as text, for the native log and the tests. */
+const console_ = { text: "", decoder: new TextDecoder() };
+const keep = (s) => {
+	console_.text = (console_.text + s).slice(-200_000);
+};
+
+const term = new WTerm(document.createElement("div"), {
+	wasmUrl: "/vendor/wterm/wterm.wasm",
+	renderer: "dom",
+	autoResize: true,
+	onData: (data) => state.vm?.write(data),
+	onResize: (cols, rows) => state.vm?.resize(cols, rows),
+});
+document.getElementById("term").appendChild(term.element);
+
+const state = {
+	/** Why the runtime could not start, if it could not. */
+	error: null,
+	/** checkSupport()'s report: the JSPI the kernel needs, taken from this engine. */
+	support: null,
+	booted: false,
+	exiting: null,
+	vm: null,
+	console: console_.text,
+};
+
+const write = (s) => {
+	term.write(s);
+	keep(s);
+};
+
+function progress(stage) {
+	bootEl.textContent = typeof stage === "string" ? stage : (stage.stage ?? "");
+	bridge.event("progress", stage);
+}
+
+/** Narrow `state.error` into a string that survives the page. */
+function fail(e) {
+	state.error = e?.message ?? String(e);
+	write(`\r\n\x1b[31mlios: ${state.error}\x1b[0m\r\n`);
+	bridge.event("error", state.error);
+	state.vm?.stop?.();
+}
+
+async function boot() {
+	const settings = await bridge.call({ t: "settings" });
+	progress("checking this engine");
+	const support = await checkSupport();
+	state.support = support;
+	bridge.event("support", support);
+	if (!support.ok) {
+		bootEl.classList.add("gone");
+		throw new Error(support.problems.join("; "));
+	}
+
+	progress("loading the kernel");
+	await term.init();
+	const kernel = await loadKernelModule("/sdk/unkernel.wasm", { onProgress: (p) => progress(p) });
+	bootEl.classList.add("gone");
+
+	let disk = null;
+	try {
+		disk = await openNativeDisk(bridge, bundledBoot(kernel));
+	} catch (e) {
+		// A broken data disk must not keep the base system from booting.
+		write(`\r\n\x1b[33mlios: data disk: ${errorText(e)}\x1b[0m\r\n`);
+		bridge.log(`data disk: ${errorText(e)}`);
+	}
+
+	progress("booting");
+	const vm = await createKernel({
+		kernel,
+		distro: settings.distro ?? undefined,
+		memoryMiB: settings.memMiB,
+		memoryFallbackMiB: [512, 384, 256, 192, 128],
+		jit: settings.jit !== false,
+		net: settings.net ? nativeBackend(bridge) : undefined,
+		disks: disk ? [disk] : undefined,
+		onDiskError: (index, e) => bridge.log(`disk ${index}: ${errorText(e)}`),
+		onProgress: progress,
+	});
+	state.vm = vm;
+	bridge.event("booted", { memMiB: settings.memMiB, stderr: null });
+	vm.onOutput((bytes) => {
+		term.write(bytes);
+		keep(console_.decoder.decode(bytes, { stream: true }));
+		state.console = console_.text;
+	});
+	vm.exited.then((r) => {
+		state.exiting = r;
+		bridge.event("exit", { code: r.code, kind: r.kind, reason: r.reason });
+	});
+	console_.text = "";
+}
+
+Object.assign(globalThis, {
+	__lios: {
+		state,
+		boot,
+		// Called by the native shell's keyboard accessory.
+		send(text) {
+			state.vm?.write(text);
+			term.focus();
+		},
+		resize(cols, rows) {
+			state.vm?.resize(cols, rows);
+		},
+		async exec(file, args = []) {
+			if (!state.vm) throw new Error("not booted");
+			return state.vm.exec(file, args);
+		},
+		sync() {
+			return state.vm?.sync();
+		},
+		stop() {
+			state.vm?.stop();
+		},
+	},
+});
+
+boot().then(
+	() => {
+		state.booted = true;
+		bridge.event("ready", {});
+	},
+	(e) => {
+		fail(e);
+		bridge.event("failed", { error: state.error });
+	},
+);

@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: MIT
+# Lios: stable iOS builds.
+#
+# The app is Swift + UIKit around the unkernel runtime; it needs Xcode and an
+# iOS simulator, so it is built here and nowhere else. macOS 27 on arm64 is the
+# image with Xcode 27 GA (macOS 14 is retired; 15/26 lack the SDK this app is
+# for). No signing identity: the artifact is an unsigned simulator app.
+#
+# Nightly builds live in ios-nightly.yml and stay separate: different artifact
+# name, different retention, its own schedule.
+
+name: ios
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Build configuration
+        type: choice
+        options: [Debug, Release]
+        default: Debug
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  simulator:
+    name: Build and test (iOS simulator)
+    runs-on: macos-27
+    timeout-minutes: 90
+    env:
+      CONFIGURATION: ${{ github.event.inputs.configuration || 'Debug' }}
+      DERIVED: build
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Build the runtime page
+        run: |
+          npm --prefix ios/web ci
+          node ios/scripts/fetch-sdk.mjs
+          node ios/scripts/build-web.mjs
+          du -sh ios/Lios/WebApp
+
+      - name: Install xcodegen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate the project
+        run: xcodegen generate --spec ios/project.yml
+
+      - name: Pick a simulator
+        id: sim
+        run: |
+          udid=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime in sorted(devices, reverse=True):
+              for device in devices[runtime]:
+                  if device["name"].startswith("iPhone"):
+                      print(device["udid"])
+                      raise SystemExit
+          raise SystemExit("no iPhone simulator is installed")
+          ')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl list runtimes
+          echo "using $udid"
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ios/Lios.xcodeproj \
+            -scheme Lios \
+            -configuration "$CONFIGURATION" \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "$DERIVED" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build.log || { tail -200 build.log; exit 1; }
+
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project ios/Lios.xcodeproj \
+            -scheme Lios \
+            -configuration "$CONFIGURATION" \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "$DERIVED" \
+            -resultBundlePath "$DERIVED/TestResults.xcresult" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee test.log || { tail -400 test.log; exit 1; }
+
+      - name: Package the simulator app
+        if: success()
+        run: |
+          cd "$DERIVED/Build/Products/$CONFIGURATION-iphonesimulator"
+          ditto -c -k --sequesterRsrc --keepParent Lios.app "$GITHUB_WORKSPACE/Lios-simulator-$CONFIGURATION.zip"
+          unzip -l "$GITHUB_WORKSPACE/Lios-simulator-$CONFIGURATION.zip" | tail -5
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Lios-simulator-${{ env.CONFIGURATION }}-${{ github.sha }}
+          path: Lios-simulator-${{ env.CONFIGURATION }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-failure-${{ github.sha }}
+          path: |
+            build.log
+            test.log
+            build/TestResults.xcresult
+          if-no-files-found: ignore
+          retention-days: 7

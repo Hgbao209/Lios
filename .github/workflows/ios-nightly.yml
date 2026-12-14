@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: MIT
+# Lios: nightly iOS builds.
+#
+# Same builder as ios.yml, on purpose: a nightly is a scheduled run of the same
+# code path. What makes it nightly is here — the Release configuration, its own
+# artifact name, a 14-day retention, and a schedule that runs whether anything
+# changed (the unkernel SDK is pinned but the toolchain under it is not).
+#
+# No publishing to a release: stable artifacts come from ios.yml, nightlies are
+# throwaway checks. Tagged builds are a separate decision (see ios/README.md).
+
+name: ios-nightly
+
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  nightly:
+    name: Nightly (Release)
+    runs-on: macos-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Build the runtime page
+        run: |
+          npm --prefix ios/web ci
+          node ios/scripts/fetch-sdk.mjs
+          node ios/scripts/build-web.mjs
+
+      - name: Install xcodegen
+        run: brew install xcodegen && xcodegen --version
+
+      - name: Generate the project
+        run: xcodegen generate --spec ios/project.yml
+
+      - name: Pick a simulator
+        id: sim
+        run: |
+          udid=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime in sorted(devices, reverse=True):
+              for device in devices[runtime]:
+                  if device["name"].startswith("iPhone"):
+                      print(device["udid"])
+                      raise SystemExit
+          raise SystemExit("no iPhone simulator is installed")
+          ')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Build (Release)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ios/Lios.xcodeproj \
+            -scheme Lios \
+            -configuration Release \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build.log || { tail -200 build.log; exit 1; }
+
+      - name: Test (Release)
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project ios/Lios.xcodeproj \
+            -scheme Lios \
+            -configuration Release \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
+            -resultBundlePath build/TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee test.log || { tail -400 test.log; exit 1; }
+
+      - name: Package
+        if: success()
+        run: |
+          cd build/Build/Products/Release-iphonesimulator
+          ditto -c -k --sequesterRsrc --keepParent Lios.app "$GITHUB_WORKSPACE/Lios-nightly.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lios-nightly-${{ github.run_number }}-${{ github.sha }}
+          path: Lios-nightly.zip
+          if-no-files-found: warn
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-nightly-failure-${{ github.run_number }}
+          path: |
+            build.log
+            test.log
+            build/TestResults.xcresult
+          if-no-files-found: ignore
+          retention-days: 7

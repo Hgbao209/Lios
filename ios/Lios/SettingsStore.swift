@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: MIT
+// Lios: what the shell remembers between launches.
+//
+// The page reads all of it once, at boot (`{t: "settings"}`): the kernel's
+// memory budget, whether to JIT, whether the guest gets the network, and which
+// distro image to boot. Changing any of them reloads the page, because the
+// kernel cannot change its memory or its devices afterwards.
+
+import Foundation
+
+final class SettingsStore {
+	enum Key {
+		static let memoryMiB = "memoryMiB"
+		static let jit = "jit"
+		static let network = "network"
+		static let distro = "distro"
+	}
+
+	/// The kernel defaults to 512 MiB; iOS apps get less before a jetsam kill,
+	/// so the app offers a smaller default and lets a device with roomy RAM
+	/// raise it.
+	static let memoryChoices = [256, 384, 512, 768, 1024, 1536, 2048]
+	static let defaultMemoryMiB = 512
+
+	let documents: URL
+	private let defaults = UserDefaults.standard
+
+	init(documents: URL) {
+		self.documents = documents
+		try? FileManager.default.createDirectory(at: disksURL, withIntermediateDirectories: true)
+		try? FileManager.default.createDirectory(at: distrosURL, withIntermediateDirectories: true)
+	}
+
+	var disksURL: URL { documents.appendingPathComponent("disks", isDirectory: true) }
+	var distrosURL: URL { documents.appendingPathComponent("distros", isDirectory: true) }
+	var dataDiskURL: URL { disksURL.appendingPathComponent("data.img") }
+
+	var memoryMiB: Int {
+		get {
+			let value = defaults.integer(forKey: Key.memoryMiB)
+			return value == 0 ? Self.defaultMemoryMiB : value
+		}
+		set { defaults.set(newValue, forKey: Key.memoryMiB) }
+	}
+
+	/// Wasm JIT. Off is slower but is the fallback when JIT entitlements are
+	/// unavailable; the SDK also falls back on its own.
+	var jit: Bool {
+		get { defaults.object(forKey: Key.jit) as? Bool ?? true }
+		set { defaults.set(newValue, forKey: Key.jit) }
+	}
+
+	/// Whether the guest's TCP and UDP may reach the network at all.
+	var network: Bool {
+		get { defaults.object(forKey: Key.network) as? Bool ?? true }
+		set { defaults.set(newValue, forKey: Key.network) }
+	}
+
+	/// The distro image to boot, as the URL path the asset server serves
+	/// ("/distros/alpine.erofs"), or nil for the base shell alone.
+	var distro: String? {
+		get {
+			guard let name = defaults.string(forKey: Key.distro) else { return nil }
+			let file = distrosURL.appendingPathComponent(name)
+			guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+			return "/distros/\(name)"
+		}
+		set { defaults.set(newValue, forKey: Key.distro) }
+	}
+
+	func installedDistros() -> [String] {
+		(try? FileManager.default.contentsOfDirectory(atPath: distrosURL.path))?.filter { $0.hasSuffix(".erofs") }.sorted() ?? []
+	}
+
+	/// Remove the guest's data disk: the next boot copies the template again.
+	func resetDataDisk() throws {
+		let file = dataDiskURL
+		if FileManager.default.fileExists(atPath: file.path) {
+			try FileManager.default.removeItem(at: file)
+		}
+	}
+}

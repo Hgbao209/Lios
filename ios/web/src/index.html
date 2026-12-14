@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+		<meta name="color-scheme" content="dark" />
+		<title>Lios</title>
+		<link rel="stylesheet" href="/app/terminal.css" />
+		<style>
+			:root { color-scheme: dark; }
+			html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1e1e1e; }
+			body { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+			#term { position: fixed; inset: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; }
+			#term .wterm { height: 100%; }
+			#boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: #9a9a9a; white-space: pre; text-align: center; pointer-events: none; transition: opacity 0.35s ease; }
+			#boot.gone { opacity: 0; }
+		</style>
+	</head>
+	<body>
+		<div id="term"></div>
+		<div id="boot">starting</div>
+		<script type="module" src="/app/main.js"></script>
+	</body>
+</html>
