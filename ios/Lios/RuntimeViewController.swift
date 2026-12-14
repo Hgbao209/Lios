@@ -88,8 +88,8 @@ final class RuntimeViewController: UIViewController {
 
 		// Edge-to-edge: the terminal IS the background, so it fills the whole
 		// view; the HTML (index.html) applies env(safe-area-inset-*) padding.
-		let webView = WKWebView(frame: view.bounds, configuration: configuration)
-		webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+		let webView = WKWebView(frame: .zero, configuration: configuration)
+		webView.translatesAutoresizingMaskIntoConstraints = false
 		webView.isOpaque = false
 		webView.backgroundColor = .clear
 		webView.scrollView.backgroundColor = .clear
@@ -101,6 +101,12 @@ final class RuntimeViewController: UIViewController {
 		webView.isInspectable = true
 		bridge.webView = webView
 		view.addSubview(webView)
+		NSLayoutConstraint.activate([
+			webView.topAnchor.constraint(equalTo: view.topAnchor),
+			webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+			webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+			webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+		])
 		self.webView = webView
 
 		view.addSubview(status)
