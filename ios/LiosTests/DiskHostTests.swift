@@ -5,6 +5,8 @@
 
 import XCTest
 
+@testable import Lios
+
 final class DiskHostTests: XCTestCase {
 	private var documents: URL!
 	private var host: DiskHost!

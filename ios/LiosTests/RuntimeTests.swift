@@ -15,6 +15,8 @@ import UIKit
 import WebKit
 import XCTest
 
+@testable import Lios
+
 final class RuntimeTests: XCTestCase {
 	// Touched only from the main actor; tearDown() is not isolated.
 	private nonisolated(unsafe) var window: UIWindow?

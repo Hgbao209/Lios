@@ -6,6 +6,8 @@
 
 import XCTest
 
+@testable import Lios
+
 final class AssetServerTests: XCTestCase {
 	private var root: URL!
 	private var documents: URL!

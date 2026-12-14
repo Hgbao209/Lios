@@ -4,6 +4,8 @@
 
 import XCTest
 
+@testable import Lios
+
 final class NetHostTests: XCTestCase {
 	func testResolvesLocalhost() async throws {
 		let host = NetHost()

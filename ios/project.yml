@@ -25,6 +25,7 @@ settings:
     DEVELOPMENT_TEAM: ""
     ONLY_ACTIVE_ARCH: YES
     ENABLE_MODULE_VERIFIER: NO
+    ENABLE_TESTABILITY: YES
 
 targets:
   Lios:
@@ -61,7 +62,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.libre.lios.tests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_TARGET_NAME: Lios
 
 schemes:
   Lios:
