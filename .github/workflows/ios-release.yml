@@ -1,0 +1,79 @@
+name: iOS release (unsigned IPA)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner image
+        type: choice
+        options: [macos-26, macos-27]
+        default: macos-26
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ${{ github.event.inputs.runner || 'macos-26' }}
+    env:
+      DERIVED: build
+      CONFIGURATION: Release
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Build the runtime page
+        working-directory: ios
+        run: |
+          npm ci --prefix web
+          node scripts/fetch-sdk.mjs
+          node scripts/build-web.mjs
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Generate the project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build an unsigned device archive
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project Lios.xcodeproj \
+            -scheme Lios \
+            -configuration "$CONFIGURATION" \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$DERIVED/Lios.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive
+
+      - name: Package an unsigned IPA
+        working-directory: ios
+        run: |
+          rm -rf Payload && mkdir Payload
+          cp -R "$DERIVED/Lios.xcarchive/Products/Applications/Lios.app" Payload/
+          zip -r "Lios-unsigned.ipa" Payload
+          ls -lh "Lios-unsigned.ipa"
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            tag="v0.1.0-dev-${GITHUB_RUN_NUMBER}"
+          fi
+          gh release create "$tag" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "Lios $tag" \
+            --notes "Unsigned iOS simulator/device build of Lios. Re-sign before installing on a device." \
+            "ios/Lios-unsigned.ipa" || gh release upload "$tag" "ios/Lios-unsigned.ipa" --repo "${GITHUB_REPOSITORY}" --clobber
