@@ -2,9 +2,10 @@
 # Lios: stable iOS builds.
 #
 # The app is Swift + UIKit around the unkernel runtime; it needs Xcode and an
-# iOS simulator, so it is built here and nowhere else. macOS 27 on arm64 is the
-# image with Xcode 27 GA (macOS 14 is retired; 15/26 lack the SDK this app is
-# for). No signing identity: the artifact is an unsigned simulator app.
+# iOS simulator, so it is built here and nowhere else. The runner is macos-26
+# on arm64 (Xcode 26.6, an iOS 26+ SDK; macOS 14 is retired) because the
+# macOS 27 image is not a GitHub Actions label yet. No signing identity: the
+# artifact is an unsigned simulator app.
 #
 # Nightly builds live in ios-nightly.yml and stay separate: different artifact
 # name, different retention, its own schedule.
@@ -28,6 +29,11 @@ on:
         type: choice
         options: [Debug, Release]
         default: Debug
+      runner:
+        description: Runner image
+        type: choice
+        options: [macos-26, macos-27]
+        default: macos-26
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -43,7 +49,10 @@ defaults:
 jobs:
   simulator:
     name: Build and test (iOS simulator)
-    runs-on: macos-27
+    # The image with Xcode 27 GA is not a label yet (it is beta-only as macos-27);
+    # macos-26 on arm64 is the current GA image and carries the iOS 26+ SDK.
+    # Override with the runner input once macos-27 rolls out.
+    runs-on: ${{ github.event.inputs.runner || 'macos-26' }}
     timeout-minutes: 90
     env:
       CONFIGURATION: ${{ github.event.inputs.configuration || 'Debug' }}

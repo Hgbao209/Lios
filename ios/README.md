@@ -78,8 +78,10 @@ simulator, or run from Xcode. The build is unsigned: a device build needs
 ## CI
 
 - `.github/workflows/ios.yml` — push to `main`, pull requests, manual runs.
-  Builds and tests on `macos-27` (Xcode 27, arm64), uploads an unsigned
-  simulator `.zip` named for the commit.
+  Builds and tests on `macos-26` (arm64; Xcode 26.6 and the iOS 26 SDK — the
+  macOS 27 image is not a GitHub Actions label yet, so the workflow takes a
+  `runner` input for when it is), and uploads an unsigned simulator `.zip`
+  named for the commit.
 - `.github/workflows/ios-nightly.yml` — nightly at 05:00 UTC, Release
   configuration, its own artifact name and 14-day retention. Separate from the
   stable workflow on purpose: a nightly failing is not a broken commit.
