@@ -48,6 +48,10 @@ final class NetHost {
 				self.receive(id, conn)
 			case .failed(let error):
 				self.close(id, conn, error)
+			case .waiting(let error) where Self.isRefused(error):
+				// Network.framework waits and retries on a refused port instead
+				// of failing it; a socket reports it at once.
+				self.close(id, conn, error)
 			case .cancelled:
 				self.close(id, conn, nil)
 			default:
@@ -103,7 +107,7 @@ final class NetHost {
 		var msg: [String: Any] = ["t": "net.close", "id": id]
 		if let error {
 			msg["error"] = error.localizedDescription
-			msg["code"] = "ECONNRESET"
+			msg["code"] = Self.isRefused(error) ? "ECONNREFUSED" : "ECONNRESET"
 		}
 		emit?(msg)
 	}
@@ -207,6 +211,14 @@ final class NetHost {
 			}
 			self.emit?(["t": "lookup", "id": id, "addrs": addresses])
 		}
+	}
+
+	/// Network.framework surfaces a refused port as `.waiting(ECONNREFUSED)`
+	/// rather than `.failed`; detect that so the guest sees a RST.
+	private static func isRefused(_ error: Error) -> Bool {
+		guard let nw = error as? NWError else { return false }
+		if case .posix(let code) = nw { return code == .ECONNREFUSED }
+		return false
 	}
 
 	func shutdown() {

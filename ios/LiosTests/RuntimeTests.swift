@@ -70,8 +70,11 @@ final class RuntimeTests: XCTestCase {
 		webView.load(URLRequest(url: server.indexURL))
 
 		let state = try await waitForBoot(webView)
-		let jspi = state["jspi"] as? Bool
-		XCTAssertEqual(jspi, true, "WebKit in this runtime has no WebAssembly.JSPI: \(String(describing: state["support"]))")
+		let support = (state["support"] as? [String: Any]) ?? [:]
+		try XCTSkipUnless(
+			support["ok"] as? Bool == true && support["jspi"] as? Bool == true,
+			"this simulator has no JSPI (\(support["problems"] ?? "")); unkernel needs Safari 27+/iOS 27"
+		)
 
 		let uname = try await run(webView, "return JSON.stringify(await window.__lios.exec('/bin/sh', ['-c', 'uname -m']))")
 		let parsed = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(uname.utf8)) as? [String: Any])
@@ -82,41 +85,51 @@ final class RuntimeTests: XCTestCase {
 	/// Poll the page until it says it booted, and report why when it does not.
 	@MainActor
 	private func waitForBoot(_ webView: WKWebView) async throws -> [String: Any] {
-		let deadline = Date().addingTimeInterval(600)
+		let start = Date()
 		var last = [String: Any]()
-		while Date() < deadline {
-			let json = try? await webView.callAsyncJavaScript(
-				"""
-				if (!window.__lios) { return JSON.stringify({ booted: false, error: null, stage: document.getElementById('boot')?.textContent ?? 'page', console: '' }) }
-				const s = window.__lios.state
-				return JSON.stringify({
-					booted: !!s.booted,
-					error: s.error,
-					support: s.support,
-					jspi: s.support ? s.support.jspi : null,
-					stage: document.getElementById('boot')?.textContent ?? '',
-					console: (s.console || '').slice(-4000),
-				})
-				""",
-				arguments: [:],
-				in: nil,
-				in: .page
-			) as? String
-			if let json, let data = json.data(using: .utf8), let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-				last = state
-				if let error = state["error"] as? String {
-					XCTFail("the runtime failed: \(error)\n\(state["console"] as? String ?? "")")
-					return state
+		var lastCallError = ""
+		while Date().timeIntervalSince(start) < 600 {
+			do {
+				let json = try await webView.callAsyncJavaScript(
+					"""
+					if (!window.__lios) { return JSON.stringify({ booted: false, error: null, stage: document.getElementById('boot')?.textContent ?? 'page', console: '' }) }
+					const s = window.__lios.state
+					return JSON.stringify({
+						booted: !!s.booted,
+						error: s.error,
+						support: s.support,
+						jspi: s.support ? s.support.jspi : null,
+						stage: document.getElementById('boot')?.textContent ?? '',
+						console: (s.console || '').slice(-4000),
+					})
+					""",
+					arguments: [:],
+					in: nil,
+					in: .page
+				) as? String
+				if let json, let data = json.data(using: .utf8), let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+					last = state
+					if let error = state["error"] as? String {
+						XCTFail("the runtime failed: \(error)\n\(state["console"] as? String ?? "")")
+						return state
+					}
+					if state["booted"] as? Bool == true { return state }
+					if let support = state["support"] as? [String: Any], support["ok"] as? Bool == false {
+						return state
+					}
+					if state["support"] == nil, Date().timeIntervalSince(start) > 180 {
+						XCTFail("the page never reported support: \(lastCallError)\n\(last["console"] as? String ?? "")")
+						return last
+					}
+				} else {
+					lastCallError = "call returned nil/non-JSON"
 				}
-				if state["booted"] as? Bool == true { return state }
-				if state["support"] != nil, (state["support"] as? [String: Any])?["ok"] as? Bool == false {
-					XCTFail("this engine cannot run the kernel: \(String(describing: state["support"]))")
-					return state
-				}
+			} catch {
+				lastCallError = "\(error)"
 			}
 			try await Task.sleep(nanoseconds: 500_000_000)
 		}
-		XCTFail("the kernel did not boot in 10 minutes; last state \(last)")
+		XCTFail("the kernel did not boot in 10 minutes; last state \(last); last call error \(lastCallError)")
 		return last
 	}
 

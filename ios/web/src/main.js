@@ -16,6 +16,10 @@ import { nativeBackend } from "./native-net.js";
 const bootEl = document.getElementById("boot");
 const bridge = new NativeBridge();
 
+// A page that cannot start says why in the native log, not only on screen.
+addEventListener("error", (e) => bridge.log(`${e.message} at ${e.filename}:${e.lineno}`));
+addEventListener("unhandledrejection", (e) => bridge.log(`unhandled rejection: ${e.reason?.message ?? e.reason}`));
+
 /** Everything after boot, as text, for the native log and the tests. */
 const console_ = { text: "", decoder: new TextDecoder() };
 const keep = (s) => {
@@ -23,7 +27,7 @@ const keep = (s) => {
 };
 
 const term = new WTerm(document.createElement("div"), {
-	wasmUrl: "/vendor/wterm/wterm.wasm",
+	wasmUrl: "vendor/wterm/wterm.wasm",
 	renderer: "dom",
 	autoResize: true,
 	onData: (data) => state.vm?.write(data),
@@ -73,7 +77,7 @@ async function boot() {
 
 	progress("loading the kernel");
 	await term.init();
-	const kernel = await loadKernelModule("/sdk/unkernel.wasm", { onProgress: (p) => progress(p) });
+	const kernel = await loadKernelModule("sdk/unkernel.wasm", { onProgress: (p) => progress(p) });
 	bootEl.classList.add("gone");
 
 	let disk = null;

@@ -6,7 +6,7 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
 		<meta name="color-scheme" content="dark" />
 		<title>Lios</title>
-		<link rel="stylesheet" href="/app/terminal.css" />
+		<link rel="stylesheet" href="app/terminal.css" />
 		<style>
 			:root { color-scheme: dark; }
 			html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1e1e1e; }
@@ -20,6 +20,7 @@
 	<body>
 		<div id="term"></div>
 		<div id="boot">starting</div>
-		<script type="module" src="/app/main.js"></script>
+		<!-- relative: the page is served under a per-launch token path -->
+		<script type="module" src="app/main.js"></script>
 	</body>
 </html>
