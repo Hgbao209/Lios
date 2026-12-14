@@ -8,8 +8,8 @@
 // status line) and XCTest reads it to verify a boot.
 
 import { WTerm } from "@wterm/dom";
-import { bundledBoot, checkSupport, createKernel, loadKernelModule } from "../sdk/web.mjs";
-import { errorText, NativeBridge } from "./bridge.js";
+import { bundledBoot, checkSupport, createKernel, decodeSnapshot, encodeSnapshot, loadKernelModule } from "../sdk/web.mjs";
+import { errorText, fromB64, NativeBridge, toB64 } from "./bridge.js";
 import { openNativeDisk } from "./native-disk.js";
 import { nativeBackend } from "./native-net.js";
 
@@ -64,6 +64,22 @@ function fail(e) {
 	state.vm?.stop?.();
 }
 
+
+
+async function loadSnapshotBytes() {
+	const r = await bridge.call({ t: "snapshot.load" });
+	if (!r.b) return null;
+	return fromB64(r.b);
+}
+
+async function saveSnapshot(vm) {
+	const snap = await vm.snapshot({ stop: true });
+	const bytes = encodeSnapshot(snap);
+	await bridge.call({ t: "snapshot.save", b: toB64(bytes) });
+	bridge.event("snapshot", { saved: bytes.length });
+	return bytes.length;
+}
+
 async function boot() {
 	const settings = await bridge.call({ t: "settings" });
 	// The asset server keys every path on a per-launch token; the distro path
@@ -95,12 +111,25 @@ async function boot() {
 		bridge.log(`data disk: ${e?.name ?? "Error"}: ${e?.message ?? e}`);
 	}
 
+	let restoreSnap = null;
+	if (settings.hasSnapshot) {
+		try {
+			const bytes = await loadSnapshotBytes();
+			if (bytes) restoreSnap = decodeSnapshot(bytes);
+		} catch (e) { bridge.log(`snapshot load: ${e?.message ?? e}`); }
+	}
 	progress("booting");
+	const swapOpts = {};
+	if (settings.swap === "zram") swapOpts.zram = settings.swapMiB ?? true;
+	if (settings.swap === "zswap") swapOpts.zswap = settings.swapMiB ?? true;
 	const vm = await createKernel({
 		kernel,
+		restore: restoreSnap ?? undefined,
 		distro: settings.distro ?? undefined,
 		memoryMiB: settings.memMiB,
 		memoryFallbackMiB: [512, 384, 256, 192, 128],
+		cpus: settings.cpus ?? 1,
+		...swapOpts,
 		jit: settings.jit !== false,
 		net: settings.net ? nativeBackend(bridge) : undefined,
 		disks: disk ? [disk] : undefined,
@@ -142,6 +171,10 @@ Object.assign(globalThis, {
 		},
 		stop() {
 			state.vm?.stop();
+		},
+		async snapshot() {
+			if (!state.vm) throw new Error("not booted");
+			return await saveSnapshot(state.vm);
 		},
 	},
 });

@@ -14,6 +14,9 @@ final class SettingsStore {
 		static let jit = "jit"
 		static let network = "network"
 		static let distro = "distro"
+		static let cpus = "cpus"
+		static let swap = "swap"
+		static let swapMiB = "swapMiB"
 	}
 
 	/// The kernel defaults to 512 MiB; iOS apps get less before a jetsam kill,
@@ -21,6 +24,8 @@ final class SettingsStore {
 	/// raise it.
 	static let memoryChoices = [256, 384, 512, 768, 1024, 1536, 2048]
 	static let defaultMemoryMiB = 512
+	static let cpuChoices = [1, 2, 4]
+	static let defaultCpus = 1
 
 	let documents: URL
 	private let defaults = UserDefaults.standard
@@ -72,6 +77,33 @@ final class SettingsStore {
 			return "/distros/\(name)"
 		}
 		set { defaults.set(newValue, forKey: Key.distro) }
+	}
+
+	var cpus: Int {
+		get {
+			let v = defaults.integer(forKey: Key.cpus)
+			return v == 0 ? Self.defaultCpus : v
+		}
+		set { defaults.set(newValue, forKey: Key.cpus) }
+	}
+
+	/// "none" | "zram" | "zswap"
+	var swap: String {
+		get { defaults.string(forKey: Key.swap) ?? "none" }
+		set { defaults.set(newValue, forKey: Key.swap) }
+	}
+
+	/// nil means "half of memory" for zram / "memory size" for zswap.
+	var swapMiB: Int? {
+		get {
+			guard defaults.object(forKey: Key.swapMiB) != nil else { return nil }
+			let v = defaults.integer(forKey: Key.swapMiB)
+			return v == 0 ? nil : v
+		}
+		set {
+			if let v = newValue { defaults.set(v, forKey: Key.swapMiB) }
+			else { defaults.removeObject(forKey: Key.swapMiB) }
+		}
 	}
 
 	func installedDistros() -> [String] {

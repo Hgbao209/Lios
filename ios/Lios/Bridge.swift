@@ -26,6 +26,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 	weak var webView: WKWebView?
 	let settings: SettingsStore
 	let disk: DiskHost
+	var snapshotURL: URL { settings.documents.appendingPathComponent("snapshot.bin") }
 	let net = NetHost()
 	/// Boot progress, errors and exits, for the shell's status line.
 	var onEvent: ((String, [String: Any]) -> Void)?
@@ -81,6 +82,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 				"jit": settings.jit,
 				"net": settings.network,
 				"distro": settings.distro ?? NSNull(),
+				"cpus": settings.cpus,
+				"swap": settings.swap,
+				"swapMiB": settings.swapMiB ?? NSNull(),
+				"hasSnapshot": FileManager.default.fileExists(atPath: snapshotURL.path),
 			])
 
 		case "log":
@@ -189,6 +194,29 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 		case "disk.close":
 			guard let handle = body["handle"] as? Int else { return }
 			io.async { [self] in disk.close(id: handle) }
+
+		case "snapshot.save":
+			guard let b = body["b"] as? String, let data = Self.bytes(b) else { return fail(id, CocoaError(.fileWriteUnknown)) }
+			io.async { [self] in
+				do {
+					try data.write(to: self.snapshotURL, options: .atomic)
+					reply(id, ["ok": true])
+				} catch { fail(id, error) }
+			}
+
+		case "snapshot.load":
+			io.async { [self] in
+				guard let data = try? Data(contentsOf: self.snapshotURL, options: .mappedIfSafe) else {
+					return reply(id, ["b": NSNull()])
+				}
+				reply(id, ["b": data.base64EncodedString()])
+			}
+
+		case "snapshot.delete":
+			io.async { [self] in
+				try? FileManager.default.removeItem(at: self.snapshotURL)
+				reply(id, ["ok": true])
+			}
 
 		default:
 			NSLog("lios: unknown request %@", kind)
