@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Lios: no storyboard, no scene manifest in the plist — the app is one window
-// with one screen, wired here.
-
 import UIKit
 
 @main
@@ -24,12 +21,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 		guard let windowScene = scene as? UIWindowScene else { return }
 		let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
 		let settings = SettingsStore(documents: documents)
-		let shell = UINavigationController(rootViewController: RuntimeViewController(settings: settings))
-		shell.navigationBar.prefersLargeTitles = false
-		shell.isToolbarHidden = false
-
+		let root: UIViewController
+		if settings.onboardingDone {
+			root = UINavigationController(rootViewController: RuntimeViewController(settings: settings))
+		} else {
+			let onb = OnboardingViewController(settings: settings)
+			let nav = UINavigationController(rootViewController: onb)
+			onb.onFinish = { [weak nav] in
+				let rt = RuntimeViewController(settings: settings)
+				nav?.setViewControllers([rt], animated: true)
+			}
+			root = nav
+		}
 		let window = UIWindow(windowScene: windowScene)
-		window.rootViewController = shell
+		window.rootViewController = root
 		window.makeKeyAndVisible()
 		self.window = window
 	}

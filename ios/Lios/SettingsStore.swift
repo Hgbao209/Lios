@@ -11,6 +11,9 @@ import Foundation
 final class SettingsStore {
 	enum Key {
 		static let memoryMiB = "memoryMiB"
+		static let onboardingDone = "onboardingDone"
+		static let accountUser = "accountUser"
+		static let accountPass = "accountPass"
 		static let jit = "jit"
 		static let network = "network"
 		static let distro = "distro"
@@ -104,6 +107,19 @@ final class SettingsStore {
 			if let v = newValue { defaults.set(v, forKey: Key.swapMiB) }
 			else { defaults.removeObject(forKey: Key.swapMiB) }
 		}
+	}
+
+	var onboardingDone: Bool {
+		get { defaults.bool(forKey: Key.onboardingDone) }
+		set { defaults.set(newValue, forKey: Key.onboardingDone) }
+	}
+	var accountUser: String? {
+		get { defaults.string(forKey: Key.accountUser) }
+		set { if let v = newValue { defaults.set(v, forKey: Key.accountUser) } else { defaults.removeObject(forKey: Key.accountUser) } }
+	}
+	var accountPass: String? {
+		get { defaults.string(forKey: Key.accountPass) }
+		set { if let v = newValue { defaults.set(v, forKey: Key.accountPass) } else { defaults.removeObject(forKey: Key.accountPass) } }
 	}
 
 	func installedDistros() -> [String] {
