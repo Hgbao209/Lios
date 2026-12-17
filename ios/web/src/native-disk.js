@@ -18,16 +18,19 @@ import { connError, fromB64, toB64 } from "./bridge.js";
  * @param name the file name under the app's disks directory
  * @returns the BlockDevice, or null when there is no template and no disk
  */
-export async function openNativeDisk(bridge, boot, name = "data.img") {
+export async function openNativeDisk(bridge, boot, name = "data.img", maxBytes = 0) {
 	let size = (await bridge.call({ t: "disk.stat", name })).size ?? 0;
 	if (!size) {
 		const template = boot?.datadisk;
 		if (!template) return null;
 		const { decodeKwsparse, gunzipIfNeeded } = await import("../sdk/web.mjs");
 		const img = decodeKwsparse(await gunzipIfNeeded(template));
-		const blocks = [...img.blocks].map(([index, bytes]) => ({ off: index * img.blockSize, b: toB64(bytes) }));
-		size = img.size;
+		const blocks = img.indices.map((index, i) => ({ off: index * img.blockSize, b: toB64(img.block(i)) }));
+		size = Math.max(img.size, Number(maxBytes) || 0);
 		await bridge.call({ t: "disk.create", name, size, blocks });
+	} else if (Number(maxBytes) > size) {
+		const res = await bridge.call({ t: "disk.resize", name, size: Number(maxBytes) });
+		size = res.size ?? size;
 	}
 	const { handle } = await bridge.call({ t: "disk.open", name });
 
@@ -38,9 +41,32 @@ export async function openNativeDisk(bridge, boot, name = "data.img") {
 		return p;
 	};
 
+	let flushSeq = 0;
+	let flushedSeq = 0;
+	let waiters = [];
+	const markFlushed = (seq) => {
+		if (seq <= flushedSeq) return;
+		flushedSeq = seq;
+		waiters = waiters.filter((w) => {
+			if (w.after < seq) {
+				w.resolve();
+				return false;
+			}
+			return true;
+		});
+	};
+
 	const device = {
 		size,
 		flags: F_FLUSH,
+		persistent: true,
+		get flushSeq() {
+			return flushSeq;
+		},
+		whenFlushed(after) {
+			if (flushedSeq > after) return Promise.resolve();
+			return new Promise((resolve) => waiters.push({ after, resolve }));
+		},
 		read(off, views) {
 			const len = views.reduce((n, v) => n + v.length, 0);
 			if (!len) return;
@@ -58,8 +84,8 @@ export async function openNativeDisk(bridge, boot, name = "data.img") {
 		write(off, views) {
 			if (!views.length) return;
 			// One request per view: the kernel's views are usually one per segment.
-			let at = off;
 			return serial(async () => {
+				let at = off;
 				for (const v of views) {
 					if (v.length) await bridge.call({ t: "disk.write", handle, off: at, b: toB64(v) });
 					at += v.length;
@@ -67,7 +93,14 @@ export async function openNativeDisk(bridge, boot, name = "data.img") {
 			});
 		},
 		flush() {
-			return serial(() => bridge.call({ t: "disk.flush", handle })).then(() => {});
+			const seq = ++flushSeq;
+			return serial(() => bridge.call({ t: "disk.flush", handle })).then(
+				() => markFlushed(seq),
+				(e) => {
+					markFlushed(seq);
+					throw e;
+				},
+			);
 		},
 		close() {
 			bridge.post({ t: "disk.close", handle });

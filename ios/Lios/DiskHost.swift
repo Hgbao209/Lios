@@ -71,6 +71,19 @@ final class DiskHost {
 		guard fsync(fd) == 0 else { throw Failure(call: "fsync", code: errno) }
 	}
 
+	/// Expand a sparse disk image up to `size` bytes (never shrinks).
+	func resize(name: String, size newSize: Int64) throws -> Int64 {
+		let current = size(of: name)
+		guard newSize > current else { return current }
+		let file = try path(name)
+		let fd = Darwin.open(file.path, O_RDWR)
+		guard fd >= 0 else { throw Failure(call: "open", code: errno) }
+		defer { Darwin.close(fd) }
+		guard ftruncate(fd, off_t(newSize)) == 0 else { throw Failure(call: "ftruncate", code: errno) }
+		guard fsync(fd) == 0 else { throw Failure(call: "fsync", code: errno) }
+		return newSize
+	}
+
 	func open(name: String) throws -> Int {
 		let file = try path(name)
 		let fd = Darwin.open(file.path, O_RDWR)
@@ -132,12 +145,22 @@ final class DiskHost {
 		if let fd { Darwin.close(fd) }
 	}
 
+	func flushAll() {
+		lock.lock()
+		let all = Array(files.values)
+		lock.unlock()
+		for fd in all { _ = Darwin.fsync(fd) }
+	}
+
 	func closeAll() {
 		lock.lock()
 		let all = files.values
 		files.removeAll()
 		lock.unlock()
-		for fd in all { Darwin.close(fd) }
+		for fd in all {
+			_ = Darwin.fsync(fd)
+			Darwin.close(fd)
+		}
 	}
 
 	private func lookup(_ id: Int) -> Int32? {

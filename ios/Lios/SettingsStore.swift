@@ -20,6 +20,13 @@ final class SettingsStore {
 		static let cpus = "cpus"
 		static let swap = "swap"
 		static let swapMiB = "swapMiB"
+		static let fontSize = "fontSize"
+		static let diskMaxGiB = "diskMaxGiB"
+		static let theme = "theme"
+		static let customBg = "customBg"
+		static let customFg = "customFg"
+		static let customCursor = "customCursor"
+		static let keepAliveMode = "keepAliveMode"
 	}
 
 	/// The kernel defaults to 512 MiB; iOS apps get less before a jetsam kill,
@@ -29,6 +36,20 @@ final class SettingsStore {
 	static let defaultMemoryMiB = 512
 	static let cpuChoices = [1, 2, 4]
 	static let defaultCpus = 1
+	static let diskGiBChoices = [1, 2, 4, 8, 16]
+	static let defaultDiskMaxGiB = 2
+	static let defaultFontSize = 14
+
+	static let themeChoices: [(id: String, name: String)] = [
+		("default", "Default Dark"),
+		("tokyo-night", "Tokyo Night"),
+		("dracula", "Dracula"),
+		("nord", "Nord"),
+		("solarized-dark", "Solarized Dark"),
+		("monokai", "Monokai"),
+		("light", "Light"),
+		("custom", "Custom (Hex)"),
+	]
 
 	let documents: URL
 	private let defaults = UserDefaults.standard
@@ -90,9 +111,9 @@ final class SettingsStore {
 		set { defaults.set(newValue, forKey: Key.cpus) }
 	}
 
-	/// "none" | "zram" | "zswap"
+	/// "none" | "zram" | "zswap" — defaults to "zram".
 	var swap: String {
-		get { defaults.string(forKey: Key.swap) ?? "none" }
+		get { defaults.string(forKey: Key.swap) ?? "zram" }
 		set { defaults.set(newValue, forKey: Key.swap) }
 	}
 
@@ -107,6 +128,50 @@ final class SettingsStore {
 			if let v = newValue { defaults.set(v, forKey: Key.swapMiB) }
 			else { defaults.removeObject(forKey: Key.swapMiB) }
 		}
+	}
+
+	var fontSize: Int {
+		get {
+			let v = defaults.integer(forKey: Key.fontSize)
+			return (8...32).contains(v) ? v : Self.defaultFontSize
+		}
+		set {
+			let clamped = max(8, min(32, newValue))
+			defaults.set(clamped, forKey: Key.fontSize)
+		}
+	}
+
+	var diskMaxGiB: Int {
+		get {
+			let v = defaults.integer(forKey: Key.diskMaxGiB)
+			return v == 0 ? Self.defaultDiskMaxGiB : v
+		}
+		set { defaults.set(max(1, newValue), forKey: Key.diskMaxGiB) }
+	}
+
+	var theme: String {
+		get { defaults.string(forKey: Key.theme) ?? "default" }
+		set { defaults.set(newValue, forKey: Key.theme) }
+	}
+
+	var customBg: String {
+		get { defaults.string(forKey: Key.customBg) ?? "#1e1e1e" }
+		set { defaults.set(newValue, forKey: Key.customBg) }
+	}
+
+	var customFg: String {
+		get { defaults.string(forKey: Key.customFg) ?? "#d4d4d4" }
+		set { defaults.set(newValue, forKey: Key.customFg) }
+	}
+
+	var customCursor: String {
+		get { defaults.string(forKey: Key.customCursor) ?? "#aeafad" }
+		set { defaults.set(newValue, forKey: Key.customCursor) }
+	}
+
+	var keepAliveMode: String {
+		get { defaults.string(forKey: Key.keepAliveMode) ?? "audio" }
+		set { defaults.set(newValue, forKey: Key.keepAliveMode) }
 	}
 
 	var onboardingDone: Bool {
@@ -124,6 +189,14 @@ final class SettingsStore {
 
 	func installedDistros() -> [String] {
 		(try? FileManager.default.contentsOfDirectory(atPath: distrosURL.path))?.filter { $0.hasSuffix(".erofs") }.sorted() ?? []
+	}
+
+	func deleteDistro(_ name: String) {
+		let file = distrosURL.appendingPathComponent(name)
+		try? FileManager.default.removeItem(at: file)
+		if defaults.string(forKey: Key.distro) == name {
+			defaults.removeObject(forKey: Key.distro)
+		}
 	}
 
 	/// Remove the guest's data disk: the next boot copies the template again.

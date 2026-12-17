@@ -5,21 +5,446 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
 		<meta name="color-scheme" content="dark" />
-		<title>Lios</title>
+		<title>LiOS</title>
 		<link rel="stylesheet" href="terminal.css" />
 		<style>
 			:root { color-scheme: dark; }
-			html, body { margin: 0; padding: 0; height: 100dvh; overflow: hidden; background: #1e1e1e; }
-			body { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
-			#term { position: fixed; inset: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; }
-			#term .wterm { height: 100%; }
+			html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1e1e1e; }
+			body { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); box-sizing: border-box; }
+			#tabs { display: none; align-items: center; gap: 6px; padding: 6px 10px 4px; overflow-x: auto; flex-shrink: 0; border-bottom: 1px solid rgba(128,128,128,0.22); scrollbar-width: none; }
+			#tabs::-webkit-scrollbar { display: none; }
+			#tabs.visible { display: flex; }
+			.tab-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 7px; font: 500 12px/1.2 -apple-system, BlinkMacSystemFont, sans-serif; color: rgba(255,255,255,0.65); background: rgba(128,128,128,0.16); cursor: pointer; user-select: none; -webkit-user-select: none; white-space: nowrap; }
+			.tab-pill.active { color: #fff; background: rgba(128,128,128,0.38); }
+			.tab-close { font-size: 14px; line-height: 1; opacity: 0.7; padding: 0 2px; }
+			#term { position: relative; flex: 1; min-height: 0; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); box-sizing: border-box; touch-action: pan-y pinch-zoom; }
+			.term-pane { position: absolute; inset: 0; display: none; }
+			.term-pane.active { display: block; }
+			#term .wterm { box-sizing: border-box; height: 100%; border-radius: 0; box-shadow: none; padding: 8px 10px; }
+			#term .wterm, #term .term-grid, #term .term-row, #term .term-row span {
+				-webkit-user-select: text;
+				user-select: text;
+				-webkit-touch-callout: default;
+			}
 			#boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: #9a9a9a; white-space: pre; text-align: center; pointer-events: none; transition: opacity 0.35s ease; }
 			#boot.gone { opacity: 0; }
+
+			/* LiOS WM: macOS design philosophy × Mobile OLED */
+			#gui-overlay {
+				position: fixed; inset: 0; z-index: 40; display: none; flex-direction: column;
+				padding-top: env(safe-area-inset-top);
+				box-sizing: border-box;
+				font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+				--wm-bg: #000000;
+				--wm-fg: #f5f5f7;
+				--wm-muted: rgba(245, 245, 247, 0.58);
+				--wm-bar-bg: rgba(12, 12, 14, 0.72);
+				--wm-border: rgba(255, 255, 255, 0.12);
+				--wm-border-strong: rgba(255, 255, 255, 0.22);
+				--wm-win-bg: #0b0b0e;
+				--wm-title-bg: rgba(18, 18, 22, 0.88);
+				--wm-dock-bg: rgba(22, 22, 26, 0.68);
+				--wm-menu-bg: rgba(24, 24, 28, 0.86);
+				--wm-card-bg: rgba(255, 255, 255, 0.05);
+				--wm-btn-bg: rgba(255, 255, 255, 0.09);
+				--wm-btn-active: rgba(255, 255, 255, 0.18);
+				--wm-accent: #0a84ff;
+				--wm-blur: blur(20px) saturate(160%);
+				--wm-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
+				--wm-radius: 16px;
+				background: var(--wm-bg);
+				color: var(--wm-fg);
+			}
+			#gui-overlay.visible { display: flex; }
+			#gui-overlay[data-wm-theme="dark"] {
+				--wm-bg: radial-gradient(circle at 20% 10%, #1c2233 0%, #101218 55%, #0c0d11 100%);
+				--wm-bar-bg: rgba(24, 26, 34, 0.76);
+				--wm-win-bg: #16181f;
+				--wm-title-bg: rgba(30, 32, 40, 0.9);
+				--wm-dock-bg: rgba(30, 32, 40, 0.72);
+				--wm-menu-bg: rgba(30, 32, 40, 0.9);
+			}
+			#gui-overlay[data-wm-theme="light"] {
+				--wm-bg: linear-gradient(155deg, #e8ecf4 0%, #f5f6f9 55%, #dde3ee 100%);
+				--wm-fg: #1d1d1f;
+				--wm-muted: rgba(29, 29, 31, 0.58);
+				--wm-bar-bg: rgba(245, 245, 247, 0.78);
+				--wm-border: rgba(0, 0, 0, 0.11);
+				--wm-border-strong: rgba(0, 0, 0, 0.22);
+				--wm-win-bg: #ffffff;
+				--wm-title-bg: rgba(244, 244, 246, 0.92);
+				--wm-dock-bg: rgba(248, 248, 250, 0.76);
+				--wm-menu-bg: rgba(250, 250, 252, 0.92);
+				--wm-card-bg: rgba(0, 0, 0, 0.04);
+				--wm-btn-bg: rgba(0, 0, 0, 0.07);
+				--wm-btn-active: rgba(0, 0, 0, 0.15);
+				--wm-shadow: 0 14px 38px rgba(0, 0, 0, 0.18);
+			}
+			#gui-overlay.wm-no-blur { --wm-blur: none; }
+
+			/* Top Menu Bar */
+			.dwm-topbar {
+				height: 32px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+				padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); gap: 8px;
+				background: var(--wm-bar-bg); color: var(--wm-fg);
+				border-bottom: 1px solid var(--wm-border);
+				backdrop-filter: var(--wm-blur); -webkit-backdrop-filter: var(--wm-blur);
+				font-size: 12px; z-index: 300;
+			}
+			.dwm-topbar-left, .dwm-topbar-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+			.dwm-logo { font-size: 11px; color: var(--wm-accent); line-height: 1; }
+			.dwm-active-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+			.dwm-clock { font-variant-numeric: tabular-nums; font-weight: 500; color: var(--wm-muted); font-size: 11px; }
+			.dwm-top-btn {
+				appearance: none; border: 1px solid var(--wm-border); background: var(--wm-btn-bg); color: inherit;
+				font: 500 11px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+				padding: 4px 8px; border-radius: 6px; cursor: pointer;
+			}
+			.dwm-top-btn.active { background: var(--wm-accent); color: #fff; border-color: transparent; }
+			.dwm-exit-btn { font-weight: 600; }
+
+			/* Workspace & Windows */
+			.dwm-workspace { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+			.dwm-desktop {
+				position: absolute; inset: 0; z-index: 1;
+				display: grid; grid-template-columns: repeat(4, minmax(64px, 86px));
+				align-content: start; justify-content: center;
+				gap: 18px 12px; padding: 28px max(16px, env(safe-area-inset-right)) 104px max(16px, env(safe-area-inset-left));
+				overflow-y: auto; box-sizing: border-box;
+			}
+			.dwm-de-icon {
+				appearance: none; border: 0; background: transparent; color: var(--wm-fg);
+				display: flex; flex-direction: column; align-items: center; gap: 7px;
+				padding: 4px; cursor: pointer; touch-action: manipulation;
+			}
+			.dwm-de-tile {
+				width: 58px; height: 58px; border-radius: 14px; overflow: hidden;
+				display: flex; align-items: center; justify-content: center;
+				box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36);
+				transition: transform 0.1s ease;
+			}
+			.dwm-de-icon:active .dwm-de-tile { transform: scale(0.92); background: var(--wm-btn-active); }
+			.dwm-de-label {
+				font: 500 11px/1.2 -apple-system, BlinkMacSystemFont, sans-serif;
+				color: var(--wm-fg); opacity: 0.88; text-align: center;
+				text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+			}
+			.dwm-light, .dwm-dock-item, .dwm-menu-item, .af-btn, .ac-k, .ac-mode, .aw-chip, .af-row, .af-del { touch-action: manipulation; }
+			.dwm-de-tile svg { width: 100%; height: 100%; display: block; pointer-events: none; }
+			.dwm-dock-icon svg { width: 17px; height: 17px; display: block; pointer-events: none; }
+			.dwm-mi-icon svg { width: 17px; height: 17px; display: block; pointer-events: none; }
+			.af-icon svg { width: 16px; height: 16px; display: block; pointer-events: none; opacity: 0.85; }
+			.dwm-dock-icon { display: inline-flex; align-items: center; justify-content: center; }
+			.dwm-mi-icon { display: inline-flex; align-items: center; justify-content: center; }
+			.af-icon { display: inline-flex; align-items: center; justify-content: center; }
+
+
+			.dwm-snap-preview {
+				position: absolute; pointer-events: none; opacity: 0; z-index: 150;
+				background: rgba(10, 132, 255, 0.16); border: 1.5px solid rgba(10, 132, 255, 0.65);
+				border-radius: 14px; transition: opacity 0.12s ease;
+			}
+			.dwm-snap-preview.visible { opacity: 1; }
+
+			.dwm-window {
+				position: absolute; display: flex; flex-direction: column;
+				background: var(--wm-win-bg); border: 1px solid var(--wm-border);
+				border-radius: var(--wm-radius); overflow: hidden;
+				box-shadow: var(--wm-shadow);
+				transition: border-color 0.15s ease;
+			}
+			.dwm-window.focused { border-color: var(--wm-border-strong); }
+			.dwm-window.maximized {
+				inset: 0 !important; width: auto !important; height: auto !important;
+				border-radius: 0; border-left: 0; border-right: 0; box-shadow: none;
+			}
+			.dwm-window.minimized { display: none; }
+
+			.dwm-titlebar {
+				height: 36px; flex-shrink: 0; display: grid; grid-template-columns: 78px 1fr 78px; align-items: center;
+				padding: 0 6px; background: var(--wm-title-bg); color: var(--wm-fg);
+				border-bottom: 1px solid var(--wm-border);
+				backdrop-filter: var(--wm-blur); -webkit-backdrop-filter: var(--wm-blur);
+				user-select: none; -webkit-user-select: none; touch-action: none;
+			}
+			.dwm-lights { display: flex; align-items: center; gap: 0; position: relative; z-index: 3; touch-action: manipulation; }
+			.dwm-light {
+				appearance: none; border: 0; background: transparent; padding: 0;
+				width: 26px; height: 28px; display: flex; align-items: center; justify-content: center; cursor: pointer;
+			}
+			.dwm-light span { width: 12px; height: 12px; border-radius: 50%; display: block; opacity: 0.45; transition: opacity 0.12s ease; pointer-events: none; }
+			.dwm-window.focused .dwm-light span { opacity: 1; }
+			.dwm-light.red span { background: #ff5f57; }
+			.dwm-light.yellow span { background: #febc2e; }
+			.dwm-light.green span { background: #28c840; }
+			.dwm-win-title { text-align: center; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.9; }
+			.dwm-title-spacer { height: 1px; }
+
+			.dwm-body { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--wm-win-bg); color: var(--wm-fg); }
+			.dwm-body .wterm { box-sizing: border-box; height: 100%; width: 100%; border-radius: 0; box-shadow: none; padding: 6px 8px; }
+			.dwm-resize { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; touch-action: none; cursor: nwse-resize; }
+			.dwm-window.maximized .dwm-resize { display: none; }
+
+			/* Floating Glass Dock & App Popover Menu */
+			.dwm-dock-wrap {
+				position: fixed; left: 0; right: 0; bottom: max(8px, env(safe-area-inset-bottom));
+				display: flex; justify-content: center; pointer-events: none; z-index: 320; padding: 0 12px;
+			}
+			.dwm-dock {
+				pointer-events: auto; display: flex; align-items: center; gap: 4px; max-width: 100%;
+				padding: 6px 8px; border-radius: 22px;
+				background: var(--wm-dock-bg); border: 1px solid var(--wm-border);
+				backdrop-filter: var(--wm-blur); -webkit-backdrop-filter: var(--wm-blur);
+				box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+				overflow-x: auto; scrollbar-width: none;
+			}
+			.dwm-dock::-webkit-scrollbar { display: none; }
+			.dwm-dock-item {
+				position: relative; appearance: none; border: 0; background: transparent; color: var(--wm-fg);
+				display: flex; align-items: center; gap: 5px;
+				font: 500 12px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+				padding: 7px 10px 10px; border-radius: 14px; white-space: nowrap; cursor: pointer;
+				transition: background 0.12s ease;
+			}
+			.dwm-dock-item:active { background: var(--wm-btn-active); }
+			.dwm-dock-item.active { background: var(--wm-btn-bg); }
+			.dwm-dock-item.minimized { opacity: 0.58; }
+			.dwm-dock-icon { font-size: 14px; line-height: 1; }
+			.dwm-dock-label { font-size: 12px; }
+			.dwm-dock-dot {
+				position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%);
+				width: 4px; height: 4px; border-radius: 50%; background: var(--wm-muted);
+			}
+			.dwm-dock-item.active .dwm-dock-dot { background: var(--wm-accent); }
+			.dwm-dock-sep { width: 1px; height: 22px; background: var(--wm-border); margin: 0 2px; flex-shrink: 0; }
+			.dwm-dock-add { padding: 7px 12px; font-weight: 600; font-size: 16px; }
+			.dwm-dock-add .dwm-dock-icon { font-size: 18px; }
+
+			.dwm-menu {
+				position: fixed; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 60px); left: 50%; transform: translateX(-50%);
+				width: min(280px, calc(100vw - 28px)); max-height: 55vh; overflow-y: auto;
+				padding: 6px; border-radius: 16px;
+				background: var(--wm-menu-bg); border: 1px solid var(--wm-border-strong);
+				backdrop-filter: var(--wm-blur); -webkit-backdrop-filter: var(--wm-blur);
+				box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+				display: grid; grid-template-columns: 1fr 1fr; gap: 4px; z-index: 350;
+			}
+			.dwm-menu.hidden { display: none; }
+			.dwm-menu-item {
+				appearance: none; border: 0; background: transparent; color: var(--wm-fg);
+				display: flex; align-items: center; gap: 8px; padding: 10px 10px; border-radius: 10px;
+				font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, sans-serif; text-align: left; cursor: pointer;
+			}
+			.dwm-menu-item:active { background: var(--wm-btn-active); }
+			.dwm-mi-icon { font-size: 15px; width: 20px; text-align: center; }
+
+			/* Built-in Utility Apps */
+			.af-btn {
+				appearance: none; border: 1px solid var(--wm-border); background: var(--wm-btn-bg); color: var(--wm-fg);
+				font: 500 12px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+				padding: 6px 10px; border-radius: 8px; cursor: pointer; white-space: nowrap;
+			}
+			.af-btn:active { background: var(--wm-btn-active); }
+
+			/* Files (/mnt/ios) */
+			.app-files { display: flex; flex-direction: column; height: 100%; position: relative; font-size: 13px; }
+			.af-toolbar { display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--wm-border); flex-shrink: 0; }
+			.af-path { flex: 1; min-width: 0; font: 500 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--wm-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+			.af-list { flex: 1; overflow-y: auto; padding: 4px 6px; }
+			.af-empty { padding: 28px 16px; text-align: center; color: var(--wm-muted); font-size: 12px; }
+			.af-row { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 9px; cursor: pointer; }
+			.af-row:active { background: var(--wm-btn-bg); }
+			.af-icon { font-size: 15px; }
+			.af-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+			.af-del { appearance: none; border: 0; background: transparent; color: var(--wm-muted); font-size: 18px; line-height: 1; padding: 2px 6px; cursor: pointer; }
+			.af-editor { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--wm-win-bg); z-index: 10; }
+			.af-editor.hidden { display: none; }
+			.af-editor-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border-bottom: 1px solid var(--wm-border); }
+			.af-editor-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+			.af-editor-actions { display: flex; gap: 6px; }
+			.af-textarea { flex: 1; border: 0; outline: 0; resize: none; padding: 10px; background: var(--wm-win-bg); color: var(--wm-fg); font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+			/* Web Preview */
+			.app-web { display: flex; flex-direction: column; height: 100%; }
+			.aw-bar { display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--wm-border); flex-shrink: 0; }
+			.aw-url { flex: 1; min-width: 0; border: 1px solid var(--wm-border); background: var(--wm-card-bg); color: var(--wm-fg); border-radius: 8px; padding: 6px 9px; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; outline: none; }
+			.aw-ports { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--wm-border); overflow-x: auto; flex-shrink: 0; min-height: 24px; }
+			.aw-hint { font-size: 11px; color: var(--wm-muted); }
+			.aw-chip { appearance: none; border: 1px solid var(--wm-border); background: var(--wm-btn-bg); color: var(--wm-accent); border-radius: 999px; padding: 3px 9px; font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; }
+			.aw-frame { flex: 1; width: 100%; border: 0; background: #fff; }
+
+			/* Activity Monitor */
+			.app-monitor { display: flex; flex-direction: column; gap: 12px; padding: 14px; height: 100%; box-sizing: border-box; overflow-y: auto; }
+			.am-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+			.am-card { padding: 12px; border-radius: 12px; background: var(--wm-card-bg); border: 1px solid var(--wm-border); }
+			.am-label { font-size: 11px; color: var(--wm-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.4px; }
+			.am-val { font: 600 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
+			.am-bar { height: 5px; border-radius: 999px; background: var(--wm-border); overflow: hidden; margin-top: 8px; }
+			.am-bar span { display: block; height: 100%; width: 0%; background: var(--wm-accent); transition: width 0.25s ease; }
+			.am-actions { display: flex; gap: 8px; }
+
+			/* Calculator */
+			.app-calc { display: flex; flex-direction: column; height: 100%; padding: 12px; box-sizing: border-box; gap: 8px; }
+			.ac-modes { display: flex; gap: 6px; }
+			.ac-mode { appearance: none; border: 1px solid var(--wm-border); background: var(--wm-btn-bg); color: var(--wm-muted); border-radius: 8px; padding: 5px 10px; font: 600 11px -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer; }
+			.ac-mode.active { background: var(--wm-accent); color: #fff; border-color: transparent; }
+			.ac-display { text-align: right; font: 600 32px/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+			.ac-conv { text-align: right; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--wm-muted); min-height: 15px; padding: 0 4px; }
+			.ac-keys { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+			.ac-k { appearance: none; border: 0; border-radius: 12px; background: var(--wm-btn-bg); color: var(--wm-fg); font: 600 18px -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer; }
+			.ac-k:active { filter: brightness(1.2); }
+			.ac-k.fn { background: rgba(255, 255, 255, 0.14); }
+			.ac-k.op { background: #ff9f0a; color: #fff; }
+			.ac-k.wide { grid-column: span 2; }
+
+			/* Clock */
+			.app-clock { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px 14px; height: 100%; box-sizing: border-box; overflow-y: auto; text-align: center; }
+			.acl-time { font: 600 36px/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.5px; }
+			.acl-date { font-size: 12px; color: var(--wm-muted); margin-top: -8px; }
+			.acl-section { width: 100%; padding: 12px; border-radius: 12px; background: var(--wm-card-bg); border: 1px solid var(--wm-border); box-sizing: border-box; }
+			.acl-label { font-size: 11px; color: var(--wm-muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px; }
+			.acl-sw, .acl-tm { font: 600 22px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; margin-bottom: 10px; }
+			.acl-btns { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+
+			/* iOS Grouped Settings */
+			.app-settings { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 24px; height: 100%; box-sizing: border-box; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+			.as-hero { flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 16px; background: var(--wm-card-bg); border: 1px solid var(--wm-border); margin-bottom: 4px; }
+			.as-hero-icon { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: var(--wm-accent); color: #fff; flex-shrink: 0; }
+			.as-hero-icon svg { width: 22px; height: 22px; display: block; }
+			.as-hero-title { font-size: 15px; font-weight: 700; }
+			.as-hero-sub { font-size: 11px; color: var(--wm-muted); margin-top: 2px; }
+			.as-section-label { flex-shrink: 0; font-size: 11px; font-weight: 600; color: var(--wm-muted); text-transform: uppercase; letter-spacing: 0.5px; padding: 6px 6px 0; }
+			.as-group { flex-shrink: 0; border-radius: 15px; background: var(--wm-card-bg); border: 1px solid var(--wm-border); overflow: hidden; }
+			.as-pad { padding: 10px; }
+			.as-cell { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--wm-border); }
+			.as-cell:last-child { border-bottom: 0; }
+			.as-cell-col { flex-direction: column; align-items: flex-start; gap: 8px; }
+			.as-cell-lbl { font-size: 13px; font-weight: 500; }
+			.as-seg { display: inline-flex; gap: 2px; background: var(--wm-btn-bg); padding: 3px; border-radius: 10px; }
+			.as-seg-btn { appearance: none; border: 0; border-radius: 7px; padding: 5px 10px; background: transparent; color: var(--wm-fg); font: 600 11px -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer; touch-action: manipulation; }
+			.as-seg-btn.active { background: var(--wm-accent); color: #fff; }
+			.as-switch { position: relative; appearance: none; border: 0; width: 44px; height: 26px; border-radius: 999px; background: rgba(120, 120, 128, 0.36); padding: 2px; cursor: pointer; touch-action: manipulation; transition: background 0.16s ease; }
+			.as-switch span { display: block; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.3); transition: transform 0.16s ease; }
+			.as-switch.on { background: #30d158; }
+			.as-switch.on span { transform: translateX(18px); }
+			.as-acc-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+			.as-acc-dot { appearance: none; border: 2px solid transparent; width: 26px; height: 26px; border-radius: 50%; padding: 0; cursor: pointer; touch-action: manipulation; }
+			.as-acc-dot.active { border-color: #fff; box-shadow: 0 0 0 2px var(--wm-accent); transform: scale(1.08); }
+			.as-stepper { display: flex; align-items: center; gap: 6px; }
+			.as-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+			.as-val { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; min-width: 38px; text-align: center; }
+			.as-danger { color: #ff453a; border-color: rgba(255, 69, 58, 0.35); }
+			/* Dock label toggle & icon sizes */
+			#gui-overlay.wm-no-dock-labels .dwm-dock-label { display: none; }
+			#gui-overlay.wm-no-dock-labels .dwm-dock-item { padding: 9px 11px 11px; }
+			#gui-overlay[data-wm-icon-size="sm"] .dwm-de-tile { width: 48px; height: 48px; border-radius: 13px; }
+			#gui-overlay[data-wm-icon-size="sm"] .dwm-de-tile svg { width: 100%; height: 100%; }
+			#gui-overlay[data-wm-icon-size="lg"] .dwm-de-tile { width: 64px; height: 64px; border-radius: 17px; }
+			#gui-overlay[data-wm-icon-size="lg"] .dwm-de-tile svg { width: 100%; height: 100%; }
+
+
+			/* iOS Navigation Bar Controls & Home Indicator */
+			.dwm-top-btn svg { width: 14px; height: 14px; display: block; pointer-events: none; }
+			.dwm-exit-btn { display: inline-flex; align-items: center; gap: 2px; padding: 4px 8px 4px 5px; touch-action: manipulation; }
+			.dwm-cc-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 24px; padding: 0; touch-action: manipulation; }
+			.dwm-dock-wrap { flex-direction: column; align-items: center; gap: 6px; bottom: max(4px, env(safe-area-inset-bottom)); }
+			.dwm-home-bar {
+				pointer-events: auto; appearance: none; border: 0; background: transparent;
+				padding: 10px 44px 6px; cursor: grab; touch-action: none; display: flex; justify-content: center;
+			}
+			.dwm-home-bar span {
+				display: block; width: 118px; height: 4px; border-radius: 999px;
+				background: var(--wm-fg); opacity: 0.42; transition: opacity 0.12s ease, transform 0.12s ease;
+			}
+			.dwm-home-bar:active span { opacity: 0.85; transform: scaleX(0.92); }
+
+			/* iOS Control Center */
+			.dwm-cc-backdrop { position: fixed; inset: 0; z-index: 380; background: rgba(0, 0, 0, 0.28); }
+			.dwm-cc-backdrop.hidden { display: none; }
+			.dwm-cc {
+				position: fixed; top: calc(env(safe-area-inset-top) + 38px); right: 12px;
+				width: min(304px, calc(100vw - 24px)); padding: 14px; border-radius: 24px;
+				background: rgba(18, 18, 24, 0.72); border: 1px solid rgba(255, 255, 255, 0.16);
+				backdrop-filter: blur(28px) saturate(185%); -webkit-backdrop-filter: blur(28px) saturate(185%);
+				box-shadow: 0 28px 64px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+				display: flex; flex-direction: column; gap: 10px; z-index: 390; box-sizing: border-box;
+			}
+			.dwm-cc.hidden { display: none; }
+			.dwm-cc-header { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; padding: 0 2px; }
+			.dwm-cc-sub { font-size: 11px; color: var(--wm-muted); font-weight: 500; }
+			.dwm-cc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+			.dwm-cc-tile {
+				appearance: none; border: 1px solid var(--wm-border); border-radius: 16px;
+				background: var(--wm-card-bg); color: var(--wm-fg);
+				display: flex; align-items: center; gap: 9px; padding: 11px 12px;
+				font: 600 12px/1.1 -apple-system, BlinkMacSystemFont, sans-serif;
+				cursor: pointer; touch-action: manipulation; transition: background 0.14s ease, color 0.14s ease;
+			}
+			.dwm-cc-tile.active { background: var(--wm-accent); color: #fff; border-color: transparent; }
+			.dwm-cc-ico { display: inline-flex; width: 28px; height: 28px; border-radius: 50%; align-items: center; justify-content: center; background: var(--wm-btn-bg); }
+			.dwm-cc-tile.active .dwm-cc-ico { background: rgba(255, 255, 255, 0.22); }
+			.dwm-cc-ico svg { width: 15px; height: 15px; display: block; pointer-events: none; }
+			.dwm-cc-card { padding: 10px 12px; border-radius: 16px; background: var(--wm-card-bg); border: 1px solid var(--wm-border); }
+			.dwm-cc-label { font-size: 11px; color: var(--wm-muted); font-weight: 500; margin-bottom: 7px; }
+			.dwm-cc-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--wm-btn-bg); padding: 3px; border-radius: 11px; }
+			.dwm-cc-seg-btn {
+				appearance: none; border: 0; border-radius: 8px; padding: 6px 0;
+				background: transparent; color: var(--wm-fg); font: 600 11px -apple-system, BlinkMacSystemFont, sans-serif;
+				cursor: pointer; touch-action: manipulation;
+			}
+			.dwm-cc-seg-btn.active { background: var(--wm-accent); color: #fff; }
+			.dwm-cc-font-row { display: flex; align-items: center; justify-content: space-between; }
+			.dwm-cc-stepper { display: flex; align-items: center; gap: 6px; }
+			.dwm-cc-step {
+				appearance: none; border: 1px solid var(--wm-border); background: var(--wm-btn-bg); color: var(--wm-fg);
+				width: 28px; height: 26px; border-radius: 8px; font: 600 15px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+				cursor: pointer; touch-action: manipulation;
+			}
+			.dwm-cc-font-val { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; min-width: 34px; text-align: center; }
+
+
+			/* Wallpaper Collection & Custom Picker */
+			.dwm-wp-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+			.dwm-wp-dot {
+				appearance: none; border: 2px solid var(--wm-border); width: 28px; height: 28px;
+				border-radius: 50%; cursor: pointer; touch-action: manipulation; padding: 0;
+			}
+			.dwm-wp-dot.active { border-color: var(--wm-accent); transform: scale(1.1); }
+			.as-wp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+			.as-wp-card {
+				appearance: none; border: 2px solid transparent; background: var(--wm-card-bg);
+				border-radius: 12px; padding: 4px; color: var(--wm-fg); cursor: pointer;
+				display: flex; flex-direction: column; gap: 4px; touch-action: manipulation;
+			}
+			.as-wp-card.active { border-color: var(--wm-accent); }
+			.as-wp-preview { display: block; width: 100%; height: 42px; border-radius: 8px; border: 1px solid var(--wm-border); }
+			.as-wp-name { font-size: 11px; font-weight: 500; text-align: center; opacity: 0.86; }
+			.as-upload-btn { display: inline-flex; align-items: center; }
+
+			/* Display (/dev/fb0) */
+			#gui-display-wrap { position: relative; width: 100%; height: 100%; background: #000; }
+			#gui-canvas { width: 100%; height: 100%; object-fit: contain; touch-action: none; background: #000; display: block; }
+			#gui-overlay.dwm-rotated #gui-canvas { transform: rotate(90deg); width: 100vh; height: 100vw; position: absolute; left: 50%; top: 50%; transform-origin: center center; margin-left: -50vh; margin-top: -50vw; }
+			#gui-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center; color: rgba(255,255,255,0.72); font: 13px/1.5 -apple-system, BlinkMacSystemFont, sans-serif; pointer-events: none; gap: 10px; }
+			#gui-empty.hidden { display: none; }
+			#gui-empty code { display: inline-block; background: rgba(255,255,255,0.1); color: #fff; padding: 4px 8px; border-radius: 6px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+			#gui-kbd-input { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
 		</style>
 	</head>
 	<body>
+		<div id="tabs"></div>
 		<div id="term"></div>
 		<div id="boot">starting</div>
+		<div id="gui-overlay" aria-hidden="true"></div>
+		<div id="gui-display-wrap" style="display:none">
+			<canvas id="gui-canvas"></canvas>
+			<div id="gui-empty">
+				<div style="font-size:15px;font-weight:600;color:#fff;">LiOS Display (/dev/fb0)</div>
+				<div>Chưa có ứng dụng đồ hoạ hoặc WM nào xuất hình ra <code>/dev/fb0</code>.</div>
+				<div>Cài nhanh X11/Openbox:<br /><code>apk add openbox xorg-server xf86-video-fbdev</code><br /><code>apt install openbox xinit xterm</code></div>
+			</div>
+		</div>
+		<input id="gui-kbd-input" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
 		<script type="module" src="main.js"></script>
 	</body>
 </html>

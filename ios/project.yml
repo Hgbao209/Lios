@@ -43,7 +43,7 @@ targets:
       path: Lios/Info.plist
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.libre.lios
+        PRODUCT_BUNDLE_IDENTIFIER: dev.hgbao209.lios
         PRODUCT_NAME: Lios
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
@@ -60,7 +60,7 @@ targets:
       - target: Lios
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.libre.lios.tests
+        PRODUCT_BUNDLE_IDENTIFIER: dev.hgbao209.lios.tests
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:

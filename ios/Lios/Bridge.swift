@@ -7,7 +7,8 @@
 // that is where WebKit runs JavaScript.
 //
 // Everything the page needs from the device lives behind this: the network
-// (NetHost), the data disk (DiskHost), and the settings. Nothing else of the
+// (NetHost), the data disk (DiskHost), shared host filesystem (HostFs),
+// port forwarding (PortForwarder), and the settings. Nothing else of the
 // SDK's browser platform changes — its wasm and its JS run unmodified.
 
 import Foundation
@@ -26,8 +27,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 	weak var webView: WKWebView?
 	let settings: SettingsStore
 	let disk: DiskHost
+	let hostFs: HostFs
 	var snapshotURL: URL { settings.documents.appendingPathComponent("snapshot.bin") }
 	let net = NetHost()
+	let forwarder = PortForwarder()
 	/// Boot progress, errors and exits, for the shell's status line.
 	var onEvent: ((String, [String: Any]) -> Void)?
 
@@ -36,8 +39,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 	init(settings: SettingsStore) {
 		self.settings = settings
 		disk = DiskHost(documents: settings.documents)
+		hostFs = HostFs(documents: settings.documents)
 		super.init()
 		net.emit = { [weak self] message in self?.post(message) }
+		forwarder.emit = { [weak self] message in self?.post(message) }
 	}
 
 	/// Send a datagram-shaped message to the page. Safe from any queue.
@@ -63,7 +68,11 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 	}
 
 	private func fail(_ id: Any?, _ error: Error, code: String = "EIO") {
-		reply(id, ["error": error.localizedDescription, "code": code])
+		if let e = error as? HostFs.ErrnoError {
+			reply(id, ["error": e.message, "code": e.code])
+		} else {
+			reply(id, ["error": error.localizedDescription, "code": code])
+		}
 	}
 
 	// MARK: - Requests
@@ -85,8 +94,23 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 				"cpus": settings.cpus,
 				"swap": settings.swap,
 				"swapMiB": settings.swapMiB ?? NSNull(),
+				"accountUser": settings.accountUser ?? NSNull(),
+				"accountPass": settings.accountPass ?? NSNull(),
+				"fontSize": settings.fontSize,
+				"theme": settings.theme,
+				"customBg": settings.customBg,
+				"customFg": settings.customFg,
+				"customCursor": settings.customCursor,
+				"chipName": AppInfo.chipName,
+				"diskMaxBytes": Int64(settings.diskMaxGiB) * 1024 * 1024 * 1024,
 				"hasSnapshot": FileManager.default.fileExists(atPath: snapshotURL.path),
 			])
+
+		case "font.save":
+			if let size = (body["size"] as? NSNumber)?.intValue {
+				settings.fontSize = size
+			}
+			if id != nil { reply(id, ["ok": true]) }
 
 		case "log":
 			NSLog("lios: %@", body["msg"] as? String ?? "")
@@ -135,6 +159,19 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 			guard let id else { return }
 			net.udpClose(id: id as! Int)
 
+		case "fwd.data":
+			guard let connId = body["connId"] as? Int, let data = Self.bytes(body["b"]) else { return }
+			forwarder.send(connId: connId, data: data)
+
+		case "fwd.close":
+			guard let connId = body["connId"] as? Int else { return }
+			forwarder.closeFromGuest(connId: connId)
+
+		case "fwd.sync":
+			let raw = body["ports"] as? [Int] ?? []
+			let ports = raw.compactMap { UInt16(exactly: $0) }.filter { $0 > 0 }
+			forwarder.syncListening(ports: ports)
+
 		case "disk.stat":
 			guard let name = body["name"] as? String else { return fail(id, CocoaError(.fileNoSuchFile)) }
 			reply(id, ["size": disk.size(of: name)])
@@ -150,6 +187,16 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 				do {
 					try disk.create(name: name, size: size, blocks: blocks)
 					reply(id, ["size": size])
+				} catch { fail(id, error) }
+			}
+
+		case "disk.resize":
+			let name = body["name"] as? String ?? ""
+			let size = Self.int64(body["size"])
+			io.async { [self] in
+				do {
+					let finalSize = try disk.resize(name: name, size: size)
+					reply(id, ["size": finalSize])
 				} catch { fail(id, error) }
 			}
 
@@ -194,6 +241,161 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 		case "disk.close":
 			guard let handle = body["handle"] as? Int else { return }
 			io.async { [self] in disk.close(id: handle) }
+
+		// MARK: - HostFs (/mnt/ios)
+
+		case "fs.getattr":
+			let path = body["path"] as? String ?? "/"
+			io.async { [self] in
+				do { reply(id, ["attr": try hostFs.getattr(path: path)]) }
+				catch { fail(id, error) }
+			}
+
+		case "fs.readdir":
+			let path = body["path"] as? String ?? "/"
+			io.async { [self] in
+				do { reply(id, ["entries": try hostFs.readdir(path: path)]) }
+				catch { fail(id, error) }
+			}
+
+		case "fs.open":
+			let path = body["path"] as? String ?? "/"
+			let read = body["read"] as? Bool ?? true
+			let write = body["write"] as? Bool ?? false
+			let truncate = body["truncate"] as? Bool ?? false
+			let append = body["append"] as? Bool ?? false
+			io.async { [self] in
+				do { reply(id, ["handle": try hostFs.open(path: path, read: read, write: write, truncate: truncate, append: append)]) }
+				catch { fail(id, error) }
+			}
+
+		case "fs.create":
+			let path = body["path"] as? String ?? "/"
+			let mode = body["mode"] as? Int ?? 0o644
+			io.async { [self] in
+				do { reply(id, ["handle": try hostFs.create(path: path, mode: mode)]) }
+				catch { fail(id, error) }
+			}
+
+		case "fs.read":
+			guard let handle = body["handle"] as? Int else { return fail(id, CocoaError(.fileReadNoSuchFile), code: "EBADF") }
+			let offset = Self.int64(body["off"])
+			let length = body["len"] as? Int ?? 0
+			io.async { [self] in
+				do {
+					let data = try hostFs.read(handle: handle, offset: offset, length: length)
+					reply(id, ["b": data.base64EncodedString()])
+				} catch { fail(id, error) }
+			}
+
+		case "fs.write":
+			guard let handle = body["handle"] as? Int, let data = Self.bytes(body["b"]) else {
+				return fail(id, CocoaError(.fileWriteUnknown), code: "EBADF")
+			}
+			let offset = Self.int64(body["off"])
+			io.async { [self] in
+				do {
+					let n = try hostFs.write(handle: handle, offset: offset, data: data)
+					reply(id, ["written": n])
+				} catch { fail(id, error) }
+			}
+
+		case "fs.fileGetattr":
+			guard let handle = body["handle"] as? Int else { return fail(id, CocoaError(.fileReadNoSuchFile), code: "EBADF") }
+			io.async { [self] in
+				do { reply(id, ["attr": try hostFs.fileGetattr(handle: handle)]) }
+				catch { fail(id, error) }
+			}
+
+		case "fs.fileSetattr":
+			guard let handle = body["handle"] as? Int else { return fail(id, CocoaError(.fileWriteUnknown), code: "EBADF") }
+			let size: Int64? = body["size"] != nil && !(body["size"] is NSNull) ? Self.int64(body["size"]) : nil
+			let mode = body["mode"] as? Int
+			io.async { [self] in
+				do {
+					try hostFs.fileSetattr(handle: handle, size: size, mode: mode)
+					reply(id, [:])
+				} catch { fail(id, error) }
+			}
+
+		case "fs.fsync":
+			guard let handle = body["handle"] as? Int else { return fail(id, CocoaError(.fileWriteUnknown), code: "EBADF") }
+			io.async { [self] in
+				do {
+					try hostFs.fsync(handle: handle)
+					reply(id, [:])
+				} catch { fail(id, error) }
+			}
+
+		case "fs.close":
+			guard let handle = body["handle"] as? Int else { return }
+			io.async { [self] in
+				hostFs.close(handle: handle)
+				if id != nil { reply(id, [:]) }
+			}
+
+		case "fs.mkdir":
+			let path = body["path"] as? String ?? "/"
+			let mode = body["mode"] as? Int ?? 0o755
+			io.async { [self] in
+				do {
+					try hostFs.mkdir(path: path, mode: mode)
+					reply(id, [:])
+				} catch { fail(id, error) }
+			}
+
+		case "fs.symlink":
+			let path = body["path"] as? String ?? "/"
+			let target = body["target"] as? String ?? ""
+			io.async { [self] in
+				do {
+					try hostFs.symlink(path: path, target: target)
+					reply(id, [:])
+				} catch { fail(id, error) }
+			}
+
+		case "fs.readlink":
+			let path = body["path"] as? String ?? "/"
+			io.async { [self] in
+				do { reply(id, ["target": try hostFs.readlink(path: path)]) }
+				catch { fail(id, error) }
+			}
+
+		case "fs.remove":
+			let path = body["path"] as? String ?? "/"
+			let dir = body["dir"] as? Bool ?? false
+			io.async { [self] in
+				do {
+					try hostFs.remove(path: path, dir: dir)
+					reply(id, [:])
+				} catch { fail(id, error) }
+			}
+
+		case "fs.rename":
+			let from = body["from"] as? String ?? "/"
+			let to = body["to"] as? String ?? "/"
+			io.async { [self] in
+				do {
+					try hostFs.rename(from: from, to: to)
+					reply(id, [:])
+				} catch { fail(id, error) }
+			}
+
+		case "fs.setattr":
+			let path = body["path"] as? String ?? "/"
+			let size: Int64? = body["size"] != nil && !(body["size"] is NSNull) ? Self.int64(body["size"]) : nil
+			let mode = body["mode"] as? Int
+			io.async { [self] in
+				do {
+					try hostFs.setattr(path: path, size: size, mode: mode)
+					reply(id, [:])
+				} catch { fail(id, error) }
+			}
+
+		case "fs.statfs":
+			io.async { [self] in
+				reply(id, ["stat": hostFs.statfs()])
+			}
 
 		case "snapshot.save":
 			guard let b = body["b"] as? String, let data = Self.bytes(b) else { return fail(id, CocoaError(.fileWriteUnknown)) }
